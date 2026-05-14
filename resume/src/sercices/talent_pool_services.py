@@ -23,8 +23,9 @@ import io
 import cv2
 import numpy as np
 from PIL import Image
-import fitz  # PyMuPDF
-import pdfplumber
+import fitz  # PyMuPDF（用于图片提取 + 人脸检测）
+from magic_pdf.pipe.UNIPipe import UNIPipe
+from magic_pdf.rw.DiskReaderWriter import DiskReaderWriter
 from typing import Optional, Tuple, Dict
 import logging
 from docx import Document
@@ -215,12 +216,21 @@ def generate_unique_filename(prefix: str = "resume") -> str:
     return f"{prefix}_{timestamp}_{unique_id}"
 
 
-def extract_pdf_text(pdf_bytes: bytes) -> str:
-    """提取PDF纯文本"""
+def extract_pdf_markdown(pdf_bytes: bytes) -> str:
+    """用 MinerU 提取 PDF 内容为结构化 Markdown（替代 pdfplumber 纯文本）"""
+    import tempfile
     try:
-        with pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
-            text = "\n".join([page.extract_text() or "" for page in pdf.pages])
-        return "\n".join([line.strip() for line in text.split("\n") if line.strip()])
+        with tempfile.TemporaryDirectory() as tmpdir:
+            img_dir = os.path.join(tmpdir, "images")
+            os.makedirs(img_dir, exist_ok=True)
+            image_writer = DiskReaderWriter(img_dir)
+
+            pipe = UNIPipe(pdf_bytes, {"_pdf_type": "", "model_list": []}, image_writer)
+            pipe.pipe_classify()
+            pipe.pipe_parse()
+            md_content = pipe.pipe_mk_markdown(img_dir, drop_mode="none")
+
+        return md_content
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"PDF文本提取失败：{str(e)}")
 

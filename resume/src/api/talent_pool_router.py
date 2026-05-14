@@ -8,7 +8,7 @@ logger = logging.getLogger(__name__)
 from fastapi import UploadFile, File
 from fastapi.responses import JSONResponse
 from src.sercices.talent_pool_services import allowed_file, FILE_CONFIG, validate_file, ensure_bucket_exists, \
-    upload_minio, generate_file_url, MAX_FILE_SIZE, extract_pdf_text, extract_docx_text, extract_doc_text, \
+    upload_minio, generate_file_url, MAX_FILE_SIZE, extract_pdf_markdown, extract_docx_text, extract_doc_text, \
     extract_txt_text, extract_md_text, parse_resume_text, save_resume_info, paginate_new_table, \
     extract_portrait_from_pdf_bytes, upload_portrait_to_minio
 from src.database.models.parse_task_db_model import ParseTask
@@ -203,7 +203,7 @@ async def batch_parse_and_save_resume(
             # 6. 根据文件类型提取文本
             try:
                 if file_suffix == "pdf":
-                    raw_text = extract_pdf_text(file_bytes)
+                    raw_text = extract_pdf_markdown(file_bytes)
                     portrait_bytes = extract_portrait_from_pdf_bytes(file_bytes)
                     avatar_minio_url = upload_portrait_to_minio(portrait_bytes) if portrait_bytes else ""
                 elif file_suffix == "docx":
