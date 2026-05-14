@@ -10,7 +10,7 @@ from src.database.models.parse_task_db_model import ParseTask
 from src.sercices.talent_pool_services import (
     allowed_file, FILE_CONFIG, validate_file, ensure_bucket_exists,
     upload_minio, generate_file_url, MAX_FILE_SIZE,
-    extract_pdf_markdown, extract_docx_text, extract_doc_text,
+    extract_pdf_text, extract_docx_text, extract_doc_text,
     extract_txt_text, extract_md_text,
     parse_resume_text, save_resume_info,
     extract_portrait_from_pdf_bytes, upload_portrait_to_minio,
@@ -81,7 +81,7 @@ async def process_files_async(task_id: int, files_data: List[dict]) -> None:
 
             # --- 提取文本 ---
             if suffix == "pdf":
-                raw_text = extract_pdf_markdown(content)
+                raw_text = extract_pdf_text(content)
                 portrait_bytes = extract_portrait_from_pdf_bytes(content)
                 avatar_url = upload_portrait_to_minio(portrait_bytes) if portrait_bytes else ""
             elif suffix == "docx":

@@ -24,11 +24,6 @@ import cv2
 import numpy as np
 from PIL import Image
 import fitz  # PyMuPDF（用于图片提取 + 人脸检测）
-from magic_pdf.data.data_reader_writer import FileBasedDataWriter
-from magic_pdf.data.dataset import PymuDocDataset
-from magic_pdf.model.doc_analyze_by_custom_model import doc_analyze
-from magic_pdf.config.enums import SupportedPdfParseMethod
-from magic_pdf.config.make_content_config import DropMode
 from typing import Optional, Tuple, Dict
 import logging
 from docx import Document
@@ -220,33 +215,8 @@ def generate_unique_filename(prefix: str = "resume") -> str:
     return f"{prefix}_{timestamp}_{unique_id}"
 
 
-def extract_pdf_markdown(pdf_bytes: bytes) -> str:
-    """用 MinerU 提取 PDF 内容为结构化 Markdown，失败时降级为 pdfplumber 纯文本"""
-    import tempfile
-    try:
-        with tempfile.TemporaryDirectory() as tmpdir:
-            img_dir = os.path.join(tmpdir, "images")
-            os.makedirs(img_dir, exist_ok=True)
-            image_writer = FileBasedDataWriter(img_dir)
-
-            ds = PymuDocDataset(pdf_bytes, lang='ch')
-            if ds.classify() == SupportedPdfParseMethod.TXT:
-                infer_result = ds.apply(doc_analyze, ocr=False, lang='ch')
-                pipe_result = infer_result.pipe_txt_mode(image_writer, debug_mode=True, lang='ch')
-            else:
-                infer_result = ds.apply(doc_analyze, ocr=True, lang='ch')
-                pipe_result = infer_result.pipe_ocr_mode(image_writer, debug_mode=True, lang='ch')
-
-            md_content = pipe_result.get_markdown(img_dir, drop_mode=DropMode.NONE)
-
-        return md_content
-    except Exception as e:
-        logger.warning(f"MinerU 解析失败，降级为 pdfplumber 纯文本: {str(e)}")
-        return _extract_pdf_text_fallback(pdf_bytes)
-
-
-def _extract_pdf_text_fallback(pdf_bytes: bytes) -> str:
-    """pdfplumber 降级兜底方案"""
+def extract_pdf_text(pdf_bytes: bytes) -> str:
+    """提取PDF纯文本"""
     try:
         with pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
             text = "\n".join([page.extract_text() or "" for page in pdf.pages])
