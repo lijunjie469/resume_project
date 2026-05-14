@@ -24,11 +24,15 @@ import cv2
 import numpy as np
 from PIL import Image
 import fitz  # PyMuPDF（用于图片提取 + 人脸检测）
-from magic_pdf.pipe.UNIPipe import UNIPipe
-from magic_pdf.rw.DiskReaderWriter import DiskReaderWriter
+from magic_pdf.data.data_reader_writer import FileBasedDataWriter
+from magic_pdf.data.dataset import PymuDocDataset
+from magic_pdf.model.doc_analyze_by_custom_model import doc_analyze
+from magic_pdf.config.enums import SupportedPdfParseMethod
+from magic_pdf.config.make_content_config import DropMode
 from typing import Optional, Tuple, Dict
 import logging
 from docx import Document
+import pdfplumber
 
 # #======================================配置==============================================
 """
@@ -217,20 +221,36 @@ def generate_unique_filename(prefix: str = "resume") -> str:
 
 
 def extract_pdf_markdown(pdf_bytes: bytes) -> str:
-    """用 MinerU 提取 PDF 内容为结构化 Markdown（替代 pdfplumber 纯文本）"""
+    """用 MinerU 提取 PDF 内容为结构化 Markdown，失败时降级为 pdfplumber 纯文本"""
     import tempfile
     try:
         with tempfile.TemporaryDirectory() as tmpdir:
             img_dir = os.path.join(tmpdir, "images")
             os.makedirs(img_dir, exist_ok=True)
-            image_writer = DiskReaderWriter(img_dir)
+            image_writer = FileBasedDataWriter(img_dir)
 
-            pipe = UNIPipe(pdf_bytes, {"_pdf_type": "", "model_list": []}, image_writer)
-            pipe.pipe_classify()
-            pipe.pipe_parse()
-            md_content = pipe.pipe_mk_markdown(img_dir, drop_mode="none")
+            ds = PymuDocDataset(pdf_bytes, lang='ch')
+            if ds.classify() == SupportedPdfParseMethod.TXT:
+                infer_result = ds.apply(doc_analyze, ocr=False, lang='ch')
+                pipe_result = infer_result.pipe_txt_mode(image_writer, debug_mode=True, lang='ch')
+            else:
+                infer_result = ds.apply(doc_analyze, ocr=True, lang='ch')
+                pipe_result = infer_result.pipe_ocr_mode(image_writer, debug_mode=True, lang='ch')
+
+            md_content = pipe_result.get_markdown(img_dir, drop_mode=DropMode.NONE)
 
         return md_content
+    except Exception as e:
+        logger.warning(f"MinerU 解析失败，降级为 pdfplumber 纯文本: {str(e)}")
+        return _extract_pdf_text_fallback(pdf_bytes)
+
+
+def _extract_pdf_text_fallback(pdf_bytes: bytes) -> str:
+    """pdfplumber 降级兜底方案"""
+    try:
+        with pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
+            text = "\n".join([page.extract_text() or "" for page in pdf.pages])
+        return "\n".join([line.strip() for line in text.split("\n") if line.strip()])
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"PDF文本提取失败：{str(e)}")
 
